@@ -1,0 +1,72 @@
+const { test, expect } = require("@playwright/test")
+const { login } = require("../utils/LoginHelper")
+const { createBookingFromFilters } = require("../utils/CreateBookingFromFiltersHelper")
+const { findBookingCardByRef } = require("../utils/FindBookingCardByRefHelper")
+const { openBookingDetailFromCard } = require("../utils/OpenBookingDetailFromCard")
+let bookingRef = []
+let bookingObjects = []
+let bookingRefOne = ""
+let bookingRefTwo = ""
+
+test("End to End Booking Creation and Validation", async ({ page }) => {
+    await page.goto("/login")
+    login(page, "prasannarao.leo@gmail.com", "Dvithi@123456")
+    await page.locator("#nav-events").click()
+    const bookingResult = await createBookingFromFilters(page, { searchText: 'World', category: 'Conference', city: 'Hyderabad', quantity: 1, customerName: "Prasanna", customerEmail: "pras@gmail.com", phone: "9999898989" })
+    await expect(bookingResult.eventTitle).toBe("World Tech Summit")
+    bookingRefOne = bookingResult.bookingRef;
+    expect(bookingRefOne).not.toBe("")
+    const ticketCountOne = bookingResult.ticketCount
+    expect(ticketCountOne).toBe("1")
+    await page.locator("button:has-text('Browse More Events')").click()
+    const bookingResultTwo = await createBookingFromFilters(page, { searchText: 'Dilli', category: 'Festival', city: 'Delhi', quantity: 2, customerName: "Dvithi", customerEmail: "div@gmail.com", phone: "9393893893" })
+    bookingRefTwo = bookingResultTwo.bookingRef
+    expect(bookingResultTwo.bookingRef).not.toBe(bookingRefOne)
+    expect(bookingResultTwo.eventTitle).not.toBe(bookingResult.eventTitle)
+    const ticketCountTwo = bookingResultTwo.ticketCount
+    expect(ticketCountTwo).toBe("2")
+    /// bookingRef = [bookingRefOne, bookingRefTwo]
+    bookingObjects = [bookingResult, bookingResultTwo]
+})
+test("Reconcile My Bookings cards with the correct detail pages", async ({ page }) => {
+    await page.goto("/login")
+    await login(page, "prasannarao.leo@gmail.com", "Dvithi@123456")
+    await page.goto("/bookings")
+    await expect(page.locator("h1")).toBeVisible()
+    console.log("booking ref ", bookingRefOne, bookingRefTwo)
+    const firstMatchingCard = await findBookingCardByRef(page, bookingRefOne)
+    let secondMatchingCard = await findBookingCardByRef(page, bookingRefTwo)
+    await expect(firstMatchingCard).toBeVisible()
+    await expect(secondMatchingCard).toBeVisible()
+    await console.log(bookingObjects[0], bookingObjects[1])
+    await expect(firstMatchingCard.locator("h3.font-semibold")).toHaveText(bookingObjects[0].eventTitle)
+    await expect(firstMatchingCard.locator("div span:has-text('ticket')")).toContainText(bookingObjects[0].ticketCount)
+    await expect(firstMatchingCard.locator("p.text-xl")).toHaveText(bookingObjects[0].totalText)
+    await expect(secondMatchingCard.locator("h3.font-semibold")).toHaveText(bookingObjects[1].eventTitle)
+    await expect(secondMatchingCard.locator("div span:has-text('ticket')")).toContainText(bookingObjects[1].ticketCount)
+    await expect(secondMatchingCard.locator("p.text-xl")).toHaveText(bookingObjects[1].totalText)
+    const firstRef = await firstMatchingCard.locator(".booking-ref").textContent()
+    const secondRef = await secondMatchingCard.locator(".booking-ref").textContent()
+    expect(firstRef).not.toBe(secondRef)
+    await openBookingDetailFromCard(firstMatchingCard)
+    await expect(page.locator("nav > span.font-mono")).toHaveText(bookingRefOne)
+    await expect(page.locator("h1")).toHaveText(bookingObjects[0].eventTitle)
+    const customerEmailOne = await page.locator("div.flex").filter({ hasText: "Email" }).locator(".font-medium").textContent()
+    await expect(customerEmailOne).toBe(bookingObjects[0].customerEmail)
+    const ticketOne = await page.locator("div.flex").filter({ hasText: "Tickets" }).locator(".font-medium").textContent()
+    await expect(ticketOne).toBe(bookingObjects[0].ticketCount)
+    const totalOne = await page.locator("div.flex").filter({ hasText: "Total Paid" }).locator(".font-bold")
+    await expect(totalOne).toHaveText(bookingObjects[0].totalText)
+    const bookingIdOne = await page.locator("div.flex").filter({ hasText: "Booking ID" }).locator(".font-medium").textContent()
+    await expect(bookingIdOne).toMatch(/#\d+/)
+    await page.goto("/bookings")
+    secondMatchingCard = await findBookingCardByRef(page, bookingRefTwo)
+    await openBookingDetailFromCard(secondMatchingCard)
+    await expect(page.locator("h1")).toHaveText(bookingObjects[1].eventTitle)
+    const ticketTwo = await page.locator("div.flex").filter({ hasText: "Tickets" }).locator(".font-medium").textContent()
+    await expect(ticketTwo).toBe(bookingObjects[1].ticketCount)
+    const totalTwo = await page.locator("div.flex").filter({ hasText: "Total Paid" }).locator(".font-bold")
+    await expect(totalTwo).toHaveText(bookingObjects[1].totalText)
+    await expect(page.locator("nav > span.font-mono")).not.toHaveText(bookingRefOne)
+    await expect(page.locator("div.flex .font-mono")).not.toHaveText(bookingRefOne)
+})
